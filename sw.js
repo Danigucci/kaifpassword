@@ -1,5 +1,5 @@
 // kaifpassword offline cache. Network first, so updates arrive; cache when offline.
-const CACHE = 'kaifpassword-v2';
+const CACHE = 'kaifpassword-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

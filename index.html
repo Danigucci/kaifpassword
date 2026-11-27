@@ -84,6 +84,7 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:bala
 <header>
   <div class="logo">kaif<b>password</b></div>
   <span class="sp"></span>
+  <span class="sync hide-s" id="sync"></span>
     <button class="btn ghost" id="menuBtn" hidden>Настройки</button>
   <button class="btn" id="lockBtn" hidden>Заблокировать</button>
 </header>
@@ -104,6 +105,10 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:bala
     <h1 id="lockTitle">Открой свой кайф</h1>
     <p class="lead" id="lockLead">Введи мастер-пароль, чтобы расшифровать хранилище.</p>
     <form id="lockForm" autocomplete="off">
+      <div id="codeWrap" hidden>
+        <label for="code">Код синхронизации</label>
+        <input id="code" class="mono" placeholder="kp-…" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
       <label for="mp">Мастер-пароль</label>
       <input type="password" id="mp" autocomplete="current-password">
       <div id="mp2wrap" hidden>
@@ -113,6 +118,7 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:bala
       </div>
       <div class="err" id="lockErr"></div>
       <button class="btn pri" style="width:100%;justify-content:center" id="lockGo">Открыть</button>
+      <button type="button" class="btn ghost" style="width:100%;justify-content:center;margin-top:8px" id="joinToggle" hidden>У меня уже есть хранилище на другом устройстве</button>
     </form>
     <p class="note" id="lockNote">Всё шифруется прямо в браузере (AES-256-GCM, PBKDF2 600 000 итераций). Мастер-пароль никуда не отправляется и не восстанавливается — не забудь его.</p>
   </div>
@@ -144,6 +150,11 @@ const ITER=600000,LS='kaifpassword.vault',CATS=['Все','Логины','Фин�
 const COLORS=['#8fd3ff','#ff5c8a','#7ee0b0','#ffd36e','#c6a8ff','#ffa77a'];
 
 let key=null,salt=null,vault={items:[]},blob=null,sel=null,editing=null,cat='Все',lockTimer=null;
+// Supabase: only the encrypted vault blob is stored there. Fill these two after creating the project.
+const SB_URL='https://zibnyduydphpyjzitvwh.supabase.co',SB_KEY='sb_publishable_ihkOPEqZ_bjrrWAjv2RaNw_dVRxqwtj';
+const SYNC='kaifpassword.sync';let sync=null,syncState='',joinMode=false,syncing=false,syncAgain=false;
+try{sync=JSON.parse(localStorage.getItem(SYNC)||'null')}catch{}
+function syncSave(){try{sync?localStorage.setItem(SYNC,JSON.stringify(sync)):localStorage.removeItem(SYNC)}catch{}}
 
 // ticks on the dial
 $('#ticks').innerHTML=Array.from({length:36},(_,i)=>{const a=i*10*Math.PI/180,r1=i%3?66:60,r2=72;return `<line x1="${90+r1*Math.cos(a)}" y1="${90+r1*Math.sin(a)}" x2="${90+r2*Math.cos(a)}" y2="${90+r2*Math.sin(a)}" stroke="${i%9?'#4f7fb8':'#8fd3ff'}" stroke-width="2" stroke-linecap="round"/>`}).join('');
@@ -164,9 +175,10 @@ async function open(b,pw){
 }
 function lsGet(){try{return JSON.parse(localStorage.getItem(LS)||'null')}catch{return null}}
 function lsSet(b){try{localStorage.setItem(LS,JSON.stringify(b))}catch{}}
-function setSync(t){$('#sync').textContent=t}
+function setSync(t){syncState=t;const e=$('#sync');if(e)e.textContent=key?t:'';const m=$('#syncMsg');if(m)m.textContent=t}
 
-async function save(){blob=await seal();lsSet(blob)}
+async function save(){blob=await seal();lsSet(blob);if(sync){sync.dirty=true;syncSave();doSync()}}
+const live=()=>vault.items.filter(i=>!i.deleted);
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 
@@ -182,19 +194,40 @@ function gen(len,sym){
 }
 
 function showLock(){
-  key=null;vault={items:[]};sel=null;editing=null;
+  key=null;{const e=$('#sync');if(e)e.textContent=''}vault={items:[]};sel=null;editing=null;
   $('#appView').hidden=true;$('#lockView').hidden=false;$('#lockBtn').hidden=true;$('#menuBtn').hidden=true;
   const fresh=!blob;
   $('#lockTitle').textContent=fresh?'Добро пожаловать в kaifpassword':'Открой свой кайф';
   $('#lockLead').textContent=fresh?'Придумай мастер-пароль — это единственный ключ ко всем твоим паролям.':'Введи мастер-пароль, чтобы расшифровать хранилище.';
+  joinMode=false;$('#codeWrap').hidden=true;$('#joinToggle').hidden=!fresh||!SB_URL;$('#joinToggle').textContent='У меня уже есть хранилище на другом устройстве';
   $('#mp2wrap').hidden=!fresh;$('#lockGo').textContent=fresh?'Создать хранилище':'Открыть';
   $('#mp').value='';$('#mp2').value='';$('#lockErr').textContent='';
   $('#mp').autocomplete=fresh?'new-password':'current-password';
   setTimeout(()=>$('#mp').focus(),50);
 }
 $('#mp').addEventListener('input',()=>{const v=strength($('#mp').value);$('#mpMeter').style.width=v+'%';$('#mpMeter').style.background=meterColor(v)});
+$('#joinToggle').onclick=()=>{
+  joinMode=!joinMode;$('#codeWrap').hidden=!joinMode;$('#mp2wrap').hidden=joinMode;$('#lockErr').textContent='';
+  $('#lockTitle').textContent=joinMode?'Подключи это устройство':'Добро пожаловать в kaifpassword';
+  $('#lockLead').textContent=joinMode?'Вставь код синхронизации из «Настроек» на другом устройстве и введи мастер-пароль.':'Придумай мастер-пароль — это единственный ключ ко всем твоим паролям.';
+  $('#lockGo').textContent=joinMode?'Подключить':'Создать хранилище';
+  $('#joinToggle').textContent=joinMode?'Нет, создать новое хранилище':'У меня уже есть хранилище на другом устройстве';
+  (joinMode?$('#code'):$('#mp')).focus();
+};
 $('#lockForm').addEventListener('submit',async e=>{
   e.preventDefault();const pw=$('#mp').value,err=$('#lockErr');err.textContent='';
+  if(!blob&&joinMode){
+    const code=$('#code').value.trim();
+    if(!/^kp-[0-9a-f]{64}$/.test(code)){err.textContent='Код должен начинаться с kp- (скопируй его целиком).';return}
+    $('#lockGo').textContent='Подключаю…';
+    try{
+      const remote=await pull(code);if(!remote){err.textContent='Хранилище с таким кодом не найдено.';$('#lockGo').textContent='Подключить';return}
+      let r;try{r=await open(remote.blob,pw)}catch{err.textContent='Неверный мастер-пароль.';$('#lockGo').textContent='Подключить';return}
+      key=r.k;salt=unb64(remote.blob.salt);vault=r.data;vault.items=vault.items||[];blob=remote.blob;lsSet(blob);
+      sync={id:code,rev:remote.rev,dirty:false};syncSave();setSync('Синхронизировано');enter();
+    }catch{err.textContent='Нет связи с сервером синхронизации.';$('#lockGo').textContent='Подключить'}
+    return;
+  }
   if(!blob){
     if(pw.length<8){err.textContent='Минимум 8 символов, лучше 12+.';return}
     if(pw!==$('#mp2').value){err.textContent='Пароли не совпадают.';return}
@@ -207,7 +240,7 @@ $('#lockForm').addEventListener('submit',async e=>{
 
 function enter(){
   $('#lockView').hidden=true;$('#appView').hidden=false;$('#lockBtn').hidden=false;$('#menuBtn').hidden=false;
-  $('#mp').value='';$('#mp2').value='';renderChips();renderList();renderPane();bump();
+  $('#mp').value='';$('#mp2').value='';renderChips();renderList();renderPane();bump();setSync(sync?syncState:'');doSync();
 }
 function bump(){clearTimeout(lockTimer);if(key)lockTimer=setTimeout(showLock,5*60*1000)}
 ['click','keydown'].forEach(ev=>document.addEventListener(ev,bump));
@@ -223,9 +256,9 @@ $('#q').addEventListener('input',renderList);
 function color(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]}
 function renderList(){
   const q=$('#q').value.trim().toLowerCase();
-  const list=vault.items.filter(i=>(cat==='Все'||i.cat===cat)&&(!q||[i.title,i.user,i.url,i.notes].join(' ').toLowerCase().includes(q))).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+  const list=live().filter(i=>(cat==='Все'||i.cat===cat)&&(!q||[i.title,i.user,i.url,i.notes].join(' ').toLowerCase().includes(q))).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
   $('#items').innerHTML=list.length?list.map(i=>`<button class="item${sel===i.id?' sel':''}" data-id="${esc(i.id)}"><span class="av" style="background:${color(i.title)}">${esc((i.title[0]||'?').toUpperCase())}</span><span><div class="t">${esc(i.title)}</div><div class="s">${esc(i.user||i.url||i.cat)}</div></span></button>`).join('')
-    :`<div class="empty">${vault.items.length?'Ничего не нашлось.':'Хранилище пустое.<br>Нажми «+ Новый», чтобы добавить первый пароль.'}</div>`;
+    :`<div class="empty">${live().length?'Ничего не нашлось.':'Хранилище пустое.<br>Нажми «+ Новый», чтобы добавить первый пароль.'}</div>`;
 }
 $('#items').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;sel=b.dataset.id;editing=null;renderList();renderPane();if(innerWidth<900)$('#pane').scrollIntoView({behavior:'smooth'})});
 $('#addBtn').onclick=()=>{editing={id:crypto.randomUUID(),title:'',user:'',pass:gen(20,true),url:'',cat:cat==='Все'?'Логины':cat,notes:'',isNew:true};renderPane()};
@@ -261,8 +294,8 @@ function renderPane(){
     };
     setTimeout(()=>$('#fT').focus(),30);return;
   }
-  const it=vault.items.find(x=>x.id===sel);
-  if(!it){p.innerHTML=`<div class="empty" style="padding-top:12vh"><h2 style="color:var(--ink)">${vault.items.length} ${plural(vault.items.length)}</h2><p>Выбери запись слева или добавь новую.</p></div>`;return}
+  const it=live().find(x=>x.id===sel);
+  if(!it){p.innerHTML=`<div class="empty" style="padding-top:12vh"><h2 style="color:var(--ink)">${live().length} ${plural(live().length)}</h2><p>Выбери запись слева или добавь новую.</p></div>`;return}
   const s=strength(it.pass);
   p.innerHTML=`<h2>${esc(it.title)}</h2><div class="sync">${esc(it.cat)}${it.updated?' · изменено '+esc(new Date(it.updated).toLocaleDateString('ru-RU')):''}</div>
   ${it.user?`<div class="field"><span class="k">Логин</span><span class="v">${esc(it.user)}</span><button class="btn" data-copy="user">Копировать</button></div>`:''}
@@ -274,7 +307,7 @@ function renderPane(){
   $('#show').onclick=()=>{const v=$('#pv');const h=v.textContent.startsWith('•');v.textContent=h?it.pass:'••••••••••••';$('#show').textContent=h?'Скрыть':'Показать'};
   p.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(it[b.dataset.copy]));
   $('#edit').onclick=()=>{editing={...it};renderPane()};
-  $('#del').onclick=()=>ask(`Удалить «${esc(it.title)}»?`,'Это нельзя отменить.','Удалить',async()=>{vault.items=vault.items.filter(x=>x.id!==it.id);sel=null;await save();renderList();renderPane();toast('Удалено')});
+  $('#del').onclick=()=>ask(`Удалить «${esc(it.title)}»?`,'Это нельзя отменить.','Удалить',async()=>{vault.items=vault.items.map(x=>x.id===it.id?{id:x.id,deleted:true,updated:Date.now()}:x);sel=null;await save();renderList();renderPane();toast('Удалено')});
 }
 const plural=n=>{const a=n%10,b=n%100;return a===1&&b!==11?'запись':a>=2&&a<=4&&(b<10||b>=20)?'записи':'записей'};
 
@@ -294,14 +327,27 @@ function ask(title,text,okLabel,fn){
 }
 
 $('#menuBtn').onclick=()=>{
-  modal(`<h2 style="margin:0 0 6px">Настройки</h2>
-  <p class="lead">Резервная копия зашифрована твоим мастер-паролем.</p>
-  <div class="row" style="margin-top:0"><button class="btn" id="dl">Скачать резервную копию</button><button class="btn" id="cp">Скопировать копию</button></div>
-  <h3 style="margin:8px 0 0">Импорт из 1Password</h3>
+  const syncHTML=!SB_URL?'':sync?`<h3 style="margin:8px 0 0">Синхронизация включена</h3>
+  <p class="note" style="margin-top:6px" id="syncMsg">${esc(syncState)}</p>
+  <label for="scode">Код для другого устройства</label>
+  <div class="pw"><input id="scode" class="mono" readonly value="${esc(sync.id)}"><button class="btn" id="scopy">Копировать</button></div>
+  <p class="note" style="margin-top:6px">На втором устройстве: «У меня уже есть хранилище на другом устройстве» → вставь код и тот же мастер-пароль. Храни код как пароль.</p>
+  <div class="row" style="margin-top:8px"><button class="btn" id="snow">Синхронизировать сейчас</button><button class="btn ghost danger" id="soff">Отключить на этом устройстве</button></div>`
+  :`<h3 style="margin:8px 0 0">Синхронизация</h3>
+  <p class="note" style="margin-top:6px">В облако уходит только зашифрованное хранилище. Без мастер-пароля его не прочитать.</p>
+  <div class="row" style="margin-top:8px"><button class="btn pri" id="son">Включить синхронизацию</button></div>
+  <label for="lcode">…или подключить к хранилищу с другого устройства (записи объединятся)</label>
+  <input id="lcode" class="mono" placeholder="kp-…" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <label for="lpw">Мастер-пароль того хранилища</label><input type="password" id="lpw" autocomplete="current-password">
+  <div class="err" id="lerr"></div><button class="btn" id="lgo">Подключить</button>`;
+  modal(`<h2 style="margin:0 0 6px">Настройки</h2>${syncHTML}
+  <h3 style="margin:24px 0 0">Импорт из 1Password</h3>
   <p class="note" style="margin-top:6px">Подходит CSV из 1Password, Bitwarden, Chrome, Safari. Файл читается только здесь, на устройстве. После импорта удали CSV — он не зашифрован.</p>
   <label for="csv">Файл .csv</label><input type="file" id="csv" accept=".csv,text/csv,text/plain">
   <div class="note" id="csvMsg" style="margin-top:6px"></div>
   <h3 style="margin:24px 0 0">Резервная копия</h3>
+  <p class="lead" style="margin:6px 0 12px">Резервная копия зашифрована твоим мастер-паролем.</p>
+  <div class="row" style="margin-top:0"><button class="btn" id="dl">Скачать резервную копию</button><button class="btn" id="cp">Скопировать копию</button></div>
   <label for="imp">Восстановить из копии (файл .json)</label><input type="file" id="imp" accept=".json,application/json">
   <label for="impT">…или вставь текст копии</label><textarea id="impT" class="mono" style="font-size:13px"></textarea>
   <button class="btn" id="impGo" style="margin-top:8px">Восстановить</button>
@@ -311,6 +357,16 @@ $('#menuBtn').onclick=()=>{
   <div class="err" id="setErr"></div>
   <div class="row"><button class="btn pri" id="chg">Сменить</button><button class="btn ghost" data-close>Закрыть</button></div>`);
   $('#cp').onclick=()=>copy(JSON.stringify(blob));
+  if($('#scopy'))$('#scopy').onclick=()=>copy(sync.id);
+  if($('#snow'))$('#snow').onclick=()=>doSync();
+  if($('#soff'))$('#soff').onclick=()=>{sync=null;syncSave();setSync('');closeModal();toast('Синхронизация отключена на этом устройстве')};
+  if($('#son'))$('#son').onclick=async()=>{await enableSync();closeModal();$('#menuBtn').click()};
+  if($('#lgo'))$('#lgo').onclick=async()=>{
+    const code=$('#lcode').value.trim(),er=$('#lerr');er.textContent='';
+    if(!/^kp-[0-9a-f]{64}$/.test(code)){er.textContent='Код должен начинаться с kp-.';return}
+    $('#lgo').textContent='Подключаю…';
+    try{await linkExisting(code,$('#lpw').value);closeModal();toast('Подключено')}catch(x){er.textContent=x.message.startsWith('sync')?'Нет связи с сервером.':x.message;$('#lgo').textContent='Подключить'}
+  };
   $('#dl').onclick=async()=>{
     const name='kaifpassword-backup-'+new Date().toISOString().slice(0,10)+'.json';
     const file=new File([JSON.stringify(blob)],name,{type:'application/json'});
@@ -321,7 +377,7 @@ $('#menuBtn').onclick=()=>{
   };
   const restore=async txt=>{
     let b;try{b=JSON.parse(txt);if(b.app!=='kaifpassword'||!b.ct)throw 0}catch{$('#setErr').textContent='Это не копия kaifpassword.';return}
-    closeModal();blob=b;lsSet(b);
+    closeModal();blob=b;lsSet(b);sync=null;syncSave();setSync('');
     showLock();$('#lockLead').textContent='Копия загружена. Введи мастер-пароль, с которым она была создана.';
   };
   $('#imp').onchange=async e=>{const f=e.target.files[0];if(f)restore(await f.text())};
@@ -340,6 +396,52 @@ $('#menuBtn').onclick=()=>{
     salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(a,salt);await save();closeModal();toast('Мастер-пароль изменён');
   };
 };
+
+async function rpc(fn,args){
+  const h={'Content-Type':'application/json',apikey:SB_KEY};if(SB_KEY.startsWith('eyJ'))h.Authorization='Bearer '+SB_KEY;
+  const res=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args)});
+  if(!res.ok)throw new Error('sync '+res.status);return res.json();
+}
+async function pull(id){const r=await rpc('kp_get',{p_id:id});const row=Array.isArray(r)?r[0]:r;return row&&row.blob?{blob:JSON.parse(row.blob),rev:+row.rev}:null}
+function merge(a,b){const m=new Map();for(const i of [...a,...b]){const o=m.get(i.id);if(!o||(i.updated||0)>(o.updated||0))m.set(i.id,i)}return [...m.values()]}
+const sig=items=>JSON.stringify([...items].sort((x,y)=>x.id<y.id?-1:1));
+async function doSync(){
+  if(!sync||!key||!SB_URL)return;if(syncing){syncAgain=true;return}
+  syncing=true;setSync('Синхронизация…');
+  try{
+    for(let t=0;t<5;t++){
+      const remote=await pull(sync.id);
+      if(remote&&remote.rev!==sync.rev){
+        let data;
+        try{const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(remote.blob.iv)},key,unb64(remote.blob.ct));data=JSON.parse(dec.decode(pt))}
+        catch{blob=remote.blob;lsSet(blob);sync.rev=remote.rev;sync.dirty=false;syncSave();syncing=false;showLock();$('#lockLead').textContent='Мастер-пароль изменили на другом устройстве. Введи новый.';return}
+        const before=sig(vault.items);vault.items=merge(vault.items,data.items||[]);
+        if(sig(vault.items)!==sig(data.items||[]))sync.dirty=true;
+        sync.rev=remote.rev;syncSave();
+        if(sig(vault.items)!==before){blob=await seal();lsSet(blob);renderList();if(!editing)renderPane()}
+      }else if(!remote){sync.dirty=true}
+      if(!sync.dirty)break;
+      blob=await seal();lsSet(blob);
+      const rev=await rpc('kp_put',{p_id:sync.id,p_blob:JSON.stringify(blob),p_rev:remote?sync.rev:0});
+      if(+rev>=0){sync.rev=+rev;sync.dirty=false;syncSave();break}
+    }
+    setSync(sync&&sync.dirty?'Не синхронизировано':'Синхронизировано');
+  }catch{setSync('Нет связи — синхронизирую позже')}
+  syncing=false;if(syncAgain){syncAgain=false;doSync()}
+}
+setInterval(()=>{if(key&&!document.hidden)doSync()},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)doSync()});
+addEventListener('online',()=>doSync());
+async function enableSync(){
+  const b=crypto.getRandomValues(new Uint8Array(32));
+  sync={id:'kp-'+Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''),rev:0,dirty:true};syncSave();await doSync();
+}
+async function linkExisting(code,pw){
+  const remote=await pull(code);if(!remote)throw new Error('Хранилище с таким кодом не найдено.');
+  let r;try{r=await open(remote.blob,pw)}catch{throw new Error('Неверный мастер-пароль того хранилища.')}
+  vault.items=merge(vault.items,r.data.items||[]);key=r.k;salt=unb64(remote.blob.salt);
+  sync={id:code,rev:remote.rev,dirty:true};syncSave();blob=await seal();lsSet(blob);await doSync();renderList();renderPane();
+}
 
 function parseCSV(t){
   t=t.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
@@ -362,7 +464,7 @@ async function importCSV(text){
     n:col(['notes','note','notesplain','заметки']),o:col(['otpauth','otp','totp','login_totp','one-time password']),
     g:col(['tags','tag','folder','category','type'])};
   if(c.p<0)throw new Error('Не нашёл колонку с паролями. Это точно CSV-экспорт?');
-  const seen=new Set(vault.items.map(i=>[i.title,i.user,i.pass].join('\u0000')));let added=0,dup=0;
+  const seen=new Set(live().map(i=>[i.title,i.user,i.pass].join('\u0000')));let added=0,dup=0;
   for(const r of rows.slice(1)){
     const g=k=>c[k]>=0?(r[c[k]]||'').trim():'';
     const pass=c.p>=0?(r[c.p]||''):'';const user=g('u');let url=g('w').split(/[\s,]+/)[0]||'';
