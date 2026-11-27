@@ -49,6 +49,9 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:bala
 .err{color:var(--pink);font-size:14px;min-height:22px;margin-top:8px}
 .note{font-size:13px;color:var(--mut);margin-top:18px}
 .app{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
+.back{display:none}
+@media(max-width:899px){.app.detail .list{display:none}.app:not(.detail) .pane{display:none}.back{display:inline-flex;margin:0 0 12px -8px;padding:0 8px}}
+@media(max-width:600px){header{gap:8px}header .btn{padding:0 12px;font-size:15px}.logo{font-size:20px}}
 @media(min-width:900px){.app{grid-template-columns:minmax(0,380px) minmax(0,1fr)}.list{border-right:1px solid var(--line);height:calc(100vh - 77px);overflow:auto}}
 .list{padding:16px}
 .tools{display:flex;gap:8px;margin-bottom:12px}
@@ -307,14 +310,18 @@ function renderList(){
   $('#items').innerHTML=list.length?list.map(i=>`<button class="item${sel===i.id?' sel':''}" data-id="${esc(i.id)}"><span class="av" style="background:${color(i.title)}">${esc((i.title[0]||'?').toUpperCase())}</span><span><div class="t">${esc(i.title)}</div><div class="s">${esc(i.user||i.url||i.cat)}</div></span></button>`).join('')
     :`<div class="empty">${live().length?'Ничего не нашлось.':'Хранилище пустое.<br>Нажми «+ Новый», чтобы добавить первый пароль.'}</div>`;
 }
-$('#items').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;sel=b.dataset.id;editing=null;renderList();renderPane();if(innerWidth<900)$('#pane').scrollIntoView({behavior:'smooth'})});
+$('#items').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;sel=b.dataset.id;editing=null;renderList();renderPane()});
 $('#addBtn').onclick=()=>{editing={id:crypto.randomUUID(),title:'',user:'',pass:gen(20,true),url:'',cat:cat==='Все'?'Логины':cat,notes:'',isNew:true};renderPane()};
 
+$('#pane').addEventListener('click',e=>{if(!e.target.closest('[data-back]'))return;editing=null;sel=null;renderList();renderPane()});
 function renderPane(){
   const p=$('#pane');
+  const wasDetail=$('#appView').classList.contains('detail'),isDetail=!!(editing||live().some(x=>x.id===sel));
+  $('#appView').classList.toggle('detail',isDetail);
+  if(isDetail!==wasDetail&&innerWidth<900)scrollTo(0,0);
   if(editing){
     const it=editing;
-    p.innerHTML=`<h2>${it.isNew?'Новая запись':'Редактирование'}</h2>
+    p.innerHTML=`<button type="button" class="btn ghost back" data-back>← Все записи</button><h2>${it.isNew?'Новая запись':'Редактирование'}</h2>
     <form id="edForm" autocomplete="off">
       <label for="fT">Название</label><input id="fT" value="${esc(it.title)}" placeholder="Например, Gmail" required>
       <label for="fU">Логин / email</label><input id="fU" value="${esc(it.user)}">
@@ -339,12 +346,12 @@ function renderPane(){
       const i=vault.items.findIndex(x=>x.id===n.id);if(i>=0)vault.items[i]=n;else vault.items.push(n);
       sel=n.id;editing=null;await save();renderList();renderPane();toast('Сохранено');
     };
-    setTimeout(()=>$('#fT').focus(),30);return;
+    if(innerWidth>=900)setTimeout(()=>$('#fT').focus(),30);return;
   }
   const it=live().find(x=>x.id===sel);
   if(!it){p.innerHTML=`<div class="empty" style="padding-top:12vh"><h2 style="color:var(--ink)">${live().length} ${plural(live().length)}</h2><p>Выбери запись слева или добавь новую.</p></div>`;return}
   const s=strength(it.pass);
-  p.innerHTML=`<h2>${esc(it.title)}</h2><div class="sync">${esc(it.cat)}${it.updated?' · изменено '+esc(new Date(it.updated).toLocaleDateString('ru-RU')):''}</div>
+  p.innerHTML=`<button type="button" class="btn ghost back" data-back>← Все записи</button><h2>${esc(it.title)}</h2><div class="sync">${esc(it.cat)}${it.updated?' · изменено '+esc(new Date(it.updated).toLocaleDateString('ru-RU')):''}</div>
   ${it.user?`<div class="field"><span class="k">Логин</span><span class="v">${esc(it.user)}</span><button class="btn" data-copy="user">Копировать</button></div>`:''}
   <div class="field"><span class="k">Пароль</span><span class="v mono" id="pv">••••••••••••</span><button class="btn ghost" id="show">Показать</button><button class="btn" data-copy="pass">Копировать</button>
     <div class="meter" style="width:100%"><i style="width:${s}%;background:${meterColor(s)}"></i></div></div>
