@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>kaifpassword</title>
+<meta name="theme-color" content="#0a2540">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="kaifpassword">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, private, a little playful — a vault that feels good to open
+   IDEA: a night-sky safe: the deep-sea ground, entries as glowing cards
+   PICTURE: the working vault itself — lock screen with a big dial, then the list
+   COLOUR and TYPE: deep sea #0a2540, sky #8fd3ff, white, signal pink #ff5c8a; Hanken Grotesk
+   LAYOUT: one column on phones, list + editor side by side above 900px */
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f3058;--card:#123a69;--line:#22508a;--ink:#f3f8ff;--mut:#9fb8d8;--sky:#8fd3ff;--pink:#ff5c8a;--ok:#7ee0b0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) max(4vw,16px,env(safe-area-inset-right)) 12px max(4vw,16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.list,.pane{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
+body{-webkit-tap-highlight-color:transparent}
+.logo{font-weight:800;font-size:22px;letter-spacing:-.02em}.logo b{color:var(--pink)}
+header .sp{flex:1}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{border-color:var(--sky)}.btn.pri{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+.btn.ghost{background:none}.btn.danger{color:var(--pink)}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+input,textarea,select{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#081d36;font-size:16px}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-size:14px;color:var(--mut);margin:14px 0 6px}
+.lock{display:grid;place-items:center;min-height:calc(100vh - 80px);padding:24px 16px}
+.lockbox{width:min(440px,100%);text-align:center}
+.dial{width:180px;height:180px;margin:0 auto 24px;display:block}
+.dial .ring{animation:spin 18s linear infinite;transform-origin:90px 90px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.dial .ring{animation:none}}
+h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:800}
+.lead{color:var(--mut);margin:0 0 20px}
+.lockbox form{text-align:left}
+.err{color:var(--pink);font-size:14px;min-height:22px;margin-top:8px}
+.note{font-size:13px;color:var(--mut);margin-top:18px}
+.app{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
+@media(min-width:900px){.app{grid-template-columns:minmax(0,380px) minmax(0,1fr)}.list{border-right:1px solid var(--line);height:calc(100vh - 77px);overflow:auto}}
+.list{padding:16px}
+.tools{display:flex;gap:8px;margin-bottom:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{min-height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:none;cursor:pointer;font-size:14px}
+.chip.on{background:var(--sky);color:#0a2540;border-color:var(--sky);font-weight:600}
+.item{display:flex;gap:12px;align-items:center;padding:12px;border-radius:14px;cursor:pointer;border:1px solid transparent;width:100%;background:none;text-align:left}
+.item:hover{background:var(--bg2)}.item.sel{background:var(--card);border-color:var(--line)}
+.av{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;color:#0a2540}
+.item .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .s{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--mut);text-align:center;padding:40px 12px}
+.pane{padding:clamp(16px,3vw,36px)}
+.pane h2{font-size:32px;line-height:1.05;margin:0 0 4px}
+.field{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.field .k{font-size:13px;color:var(--mut);width:100%}
+.field .v{flex:1;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.meter{height:6px;border-radius:99px;background:#081d36;margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;transition:width .2s}
+.gen{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-top:8px}
+.gen input[type=range]{width:140px;min-height:auto;padding:0}
+.gen input[type=checkbox]{width:18px;min-height:18px}
+.pw{display:flex;gap:6px}.pw input{flex:1}
+.modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:9}
+.modal>div{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:22px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--sky);color:#0a2540;padding:10px 18px;border-radius:99px;font-weight:600;z-index:10}
+.sync{font-size:13px;color:var(--mut)}
+[hidden]{display:none!important}
+@media(max-width:600px){header .hide-s{display:none}.pane h2{font-size:26px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">kaif<b>password</b></div>
+  <span class="sp"></span>
+    <button class="btn ghost" id="menuBtn" hidden>Настройки</button>
+  <button class="btn" id="lockBtn" hidden>Заблокировать</button>
+</header>
+
+<section class="lock" id="lockView">
+  <div class="lockbox">
+    <svg class="dial" viewBox="0 0 180 180" aria-hidden="true">
+      <defs><radialGradient id="g" cx=".35" cy=".3"><stop offset="0" stop-color="#1d5a9e"/><stop offset="1" stop-color="#0b2a4d"/></radialGradient></defs>
+      <circle cx="90" cy="96" r="78" fill="#061a31"/>
+      <circle cx="90" cy="90" r="78" fill="url(#g)" stroke="#22508a" stroke-width="2"/>
+      <g class="ring" id="ticks"></g>
+      <circle cx="90" cy="90" r="40" fill="#0a2540" stroke="#8fd3ff" stroke-width="2"/>
+      <rect x="78" y="70" width="24" height="22" rx="4" fill="none" stroke="#ff5c8a" stroke-width="3"/>
+      <path d="M82 70v-6a8 8 0 0 1 16 0v6" fill="none" stroke="#ff5c8a" stroke-width="3"/>
+      <circle cx="90" cy="81" r="3" fill="#ff5c8a"/>
+      <circle cx="68" cy="58" r="10" fill="#fff" opacity=".08"/>
+    </svg>
+    <h1 id="lockTitle">Открой свой кайф</h1>
+    <p class="lead" id="lockLead">Введи мастер-пароль, чтобы расшифровать хранилище.</p>
+    <form id="lockForm" autocomplete="off">
+      <label for="mp">Мастер-пароль</label>
+      <input type="password" id="mp" autocomplete="current-password">
+      <div id="mp2wrap" hidden>
+        <label for="mp2">Повтори мастер-пароль</label>
+        <input type="password" id="mp2" autocomplete="new-password">
+        <div class="meter"><i id="mpMeter" style="width:0"></i></div>
+      </div>
+      <div class="err" id="lockErr"></div>
+      <button class="btn pri" style="width:100%;justify-content:center" id="lockGo">Открыть</button>
+    </form>
+    <p class="note" id="lockNote">Всё шифруется прямо в браузере (AES-256-GCM, PBKDF2 600 000 итераций). Мастер-пароль никуда не отправляется и не восстанавливается — не забудь его.</p>
+  </div>
+</section>
+
+<main class="app" id="appView" hidden>
+  <aside class="list">
+    <div class="tools">
+      <input type="search" id="q" placeholder="Поиск…" aria-label="Поиск">
+      <button class="btn pri" id="addBtn" aria-label="Добавить">+ Новый</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div id="items"></div>
+  </aside>
+  <section class="pane" id="pane"></section>
+</main>
+
+<div class="modal" id="modal" hidden><div id="modalBody"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const enc=new TextEncoder(),dec=new TextDecoder();
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const ITER=600000,LS='kaifpassword.vault',CATS=['Все','Логины','Финансы','Соцсети','Работа','Другое'];
+const COLORS=['#8fd3ff','#ff5c8a','#7ee0b0','#ffd36e','#c6a8ff','#ffa77a'];
+
+let key=null,salt=null,vault={items:[]},blob=null,sel=null,editing=null,cat='Все',lockTimer=null;
+
+// ticks on the dial
+$('#ticks').innerHTML=Array.from({length:36},(_,i)=>{const a=i*10*Math.PI/180,r1=i%3?66:60,r2=72;return `<line x1="${90+r1*Math.cos(a)}" y1="${90+r1*Math.sin(a)}" x2="${90+r2*Math.cos(a)}" y2="${90+r2*Math.sin(a)}" stroke="${i%9?'#4f7fb8':'#8fd3ff'}" stroke-width="2" stroke-linecap="round"/>`}).join('');
+
+async function derive(pw,s){
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:ITER,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(vault)));
+  return {app:'kaifpassword',v:1,iter:ITER,salt:b64(salt),iv:b64(iv),ct:b64(ct),updated:Date.now()};
+}
+async function open(b,pw){
+  const k=await derive(pw,unb64(b.salt));
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(b.iv)},k,unb64(b.ct));
+  return {k,data:JSON.parse(dec.decode(pt))};
+}
+function lsGet(){try{return JSON.parse(localStorage.getItem(LS)||'null')}catch{return null}}
+function lsSet(b){try{localStorage.setItem(LS,JSON.stringify(b))}catch{}}
+function setSync(t){$('#sync').textContent=t}
+
+async function save(){blob=await seal();lsSet(blob)}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+
+function strength(p){
+  if(!p)return 0;let s=Math.min(p.length,24)*4;
+  [/[a-z]/,/[A-Z]/,/\d/,/[^\w]/].forEach(r=>{if(r.test(p))s+=10});
+  if(/(.)\1\1/.test(p))s-=15;return Math.max(0,Math.min(100,s));
+}
+const meterColor=v=>v<45?'#ff5c8a':v<70?'#ffd36e':'#7ee0b0';
+function gen(len,sym){
+  const set='abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'+(sym?'!@#$%^&*-_=+?':'');
+  const r=crypto.getRandomValues(new Uint32Array(len));return Array.from(r,x=>set[x%set.length]).join('');
+}
+
+function showLock(){
+  key=null;vault={items:[]};sel=null;editing=null;
+  $('#appView').hidden=true;$('#lockView').hidden=false;$('#lockBtn').hidden=true;$('#menuBtn').hidden=true;
+  const fresh=!blob;
+  $('#lockTitle').textContent=fresh?'Добро пожаловать в kaifpassword':'Открой свой кайф';
+  $('#lockLead').textContent=fresh?'Придумай мастер-пароль — это единственный ключ ко всем твоим паролям.':'Введи мастер-пароль, чтобы расшифровать хранилище.';
+  $('#mp2wrap').hidden=!fresh;$('#lockGo').textContent=fresh?'Создать хранилище':'Открыть';
+  $('#mp').value='';$('#mp2').value='';$('#lockErr').textContent='';
+  $('#mp').autocomplete=fresh?'new-password':'current-password';
+  setTimeout(()=>$('#mp').focus(),50);
+}
+$('#mp').addEventListener('input',()=>{const v=strength($('#mp').value);$('#mpMeter').style.width=v+'%';$('#mpMeter').style.background=meterColor(v)});
+$('#lockForm').addEventListener('submit',async e=>{
+  e.preventDefault();const pw=$('#mp').value,err=$('#lockErr');err.textContent='';
+  if(!blob){
+    if(pw.length<8){err.textContent='Минимум 8 символов, лучше 12+.';return}
+    if(pw!==$('#mp2').value){err.textContent='Пароли не совпадают.';return}
+    $('#lockGo').textContent='Создаю…';salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);vault={items:[]};await save();enter();return;
+  }
+  $('#lockGo').textContent='Расшифровываю…';
+  try{const r=await open(blob,pw);key=r.k;salt=unb64(blob.salt);vault=r.data;vault.items=vault.items||[];enter()}
+  catch{err.textContent='Неверный мастер-пароль.';$('#lockGo').textContent='Открыть'}
+});
+
+function enter(){
+  $('#lockView').hidden=true;$('#appView').hidden=false;$('#lockBtn').hidden=false;$('#menuBtn').hidden=false;
+  $('#mp').value='';$('#mp2').value='';renderChips();renderList();renderPane();bump();
+}
+function bump(){clearTimeout(lockTimer);if(key)lockTimer=setTimeout(showLock,5*60*1000)}
+['click','keydown'].forEach(ev=>document.addEventListener(ev,bump));
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&key){clearTimeout(lockTimer);lockTimer=setTimeout(showLock,60*1000)}});
+$('#lockBtn').onclick=showLock;
+
+function renderChips(){
+  $('#chips').innerHTML=CATS.map(c=>`<button class="chip${c===cat?' on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+}
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;cat=b.dataset.c;renderChips();renderList()});
+$('#q').addEventListener('input',renderList);
+
+function color(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]}
+function renderList(){
+  const q=$('#q').value.trim().toLowerCase();
+  const list=vault.items.filter(i=>(cat==='Все'||i.cat===cat)&&(!q||[i.title,i.user,i.url,i.notes].join(' ').toLowerCase().includes(q))).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+  $('#items').innerHTML=list.length?list.map(i=>`<button class="item${sel===i.id?' sel':''}" data-id="${esc(i.id)}"><span class="av" style="background:${color(i.title)}">${esc((i.title[0]||'?').toUpperCase())}</span><span><div class="t">${esc(i.title)}</div><div class="s">${esc(i.user||i.url||i.cat)}</div></span></button>`).join('')
+    :`<div class="empty">${vault.items.length?'Ничего не нашлось.':'Хранилище пустое.<br>Нажми «+ Новый», чтобы добавить первый пароль.'}</div>`;
+}
+$('#items').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;sel=b.dataset.id;editing=null;renderList();renderPane();if(innerWidth<900)$('#pane').scrollIntoView({behavior:'smooth'})});
+$('#addBtn').onclick=()=>{editing={id:crypto.randomUUID(),title:'',user:'',pass:gen(20,true),url:'',cat:cat==='Все'?'Логины':cat,notes:'',isNew:true};renderPane()};
+
+function renderPane(){
+  const p=$('#pane');
+  if(editing){
+    const it=editing;
+    p.innerHTML=`<h2>${it.isNew?'Новая запись':'Редактирование'}</h2>
+    <form id="edForm" autocomplete="off">
+      <label for="fT">Название</label><input id="fT" value="${esc(it.title)}" placeholder="Например, Gmail" required>
+      <label for="fU">Логин / email</label><input id="fU" value="${esc(it.user)}">
+      <label for="fP">Пароль</label>
+      <div class="pw"><input id="fP" class="mono" type="text" value="${esc(it.pass)}"><button type="button" class="btn" id="regen">Сгенерировать</button></div>
+      <div class="meter"><i id="pMeter"></i></div>
+      <div class="gen">Длина <input type="range" id="gLen" min="8" max="48" value="20"><span id="gLenV">20</span>
+        <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="gSym" checked> символы</label></div>
+      <label for="fW">Сайт</label><input id="fW" value="${esc(it.url)}" placeholder="https://…">
+      <label for="fC">Категория</label><select id="fC">${CATS.slice(1).map(c=>`<option${c===it.cat?' selected':''}>${esc(c)}</option>`).join('')}</select>
+      <label for="fN">Заметки</label><textarea id="fN">${esc(it.notes)}</textarea>
+      <div class="row"><button class="btn pri">Сохранить</button><button type="button" class="btn ghost" id="cancel">Отмена</button></div>
+    </form>`;
+    const upd=()=>{const v=strength($('#fP').value);$('#pMeter').style.width=v+'%';$('#pMeter').style.background=meterColor(v)};
+    upd();$('#fP').oninput=upd;
+    $('#gLen').oninput=()=>{$('#gLenV').textContent=$('#gLen').value};
+    $('#regen').onclick=()=>{$('#fP').value=gen(+$('#gLen').value,$('#gSym').checked);upd()};
+    $('#cancel').onclick=()=>{editing=null;renderPane()};
+    $('#edForm').onsubmit=async e=>{
+      e.preventDefault();
+      const n={id:it.id,title:$('#fT').value.trim()||'Без названия',user:$('#fU').value.trim(),pass:$('#fP').value,url:$('#fW').value.trim(),cat:$('#fC').value,notes:$('#fN').value,updated:Date.now()};
+      const i=vault.items.findIndex(x=>x.id===n.id);if(i>=0)vault.items[i]=n;else vault.items.push(n);
+      sel=n.id;editing=null;await save();renderList();renderPane();toast('Сохранено');
+    };
+    setTimeout(()=>$('#fT').focus(),30);return;
+  }
+  const it=vault.items.find(x=>x.id===sel);
+  if(!it){p.innerHTML=`<div class="empty" style="padding-top:12vh"><h2 style="color:var(--ink)">${vault.items.length} ${plural(vault.items.length)}</h2><p>Выбери запись слева или добавь новую.</p></div>`;return}
+  const s=strength(it.pass);
+  p.innerHTML=`<h2>${esc(it.title)}</h2><div class="sync">${esc(it.cat)}${it.updated?' · изменено '+esc(new Date(it.updated).toLocaleDateString('ru-RU')):''}</div>
+  ${it.user?`<div class="field"><span class="k">Логин</span><span class="v">${esc(it.user)}</span><button class="btn" data-copy="user">Копировать</button></div>`:''}
+  <div class="field"><span class="k">Пароль</span><span class="v mono" id="pv">••••••••••••</span><button class="btn ghost" id="show">Показать</button><button class="btn" data-copy="pass">Копировать</button>
+    <div class="meter" style="width:100%"><i style="width:${s}%;background:${meterColor(s)}"></i></div></div>
+  ${it.url?`<div class="field"><span class="k">Сайт</span><span class="v">${/^https?:\/\//i.test(it.url)?`<a href="${esc(it.url)}" target="_blank" rel="noopener" style="color:var(--sky)">${esc(it.url)}</a>`:esc(it.url)}</span></div>`:''}
+  ${it.notes?`<div class="field"><span class="k">Заметки</span><span class="v" style="white-space:pre-wrap">${esc(it.notes)}</span></div>`:''}
+  <div class="row"><button class="btn" id="edit">Изменить</button><button class="btn danger" id="del">Удалить</button></div>`;
+  $('#show').onclick=()=>{const v=$('#pv');const h=v.textContent.startsWith('•');v.textContent=h?it.pass:'••••••••••••';$('#show').textContent=h?'Скрыть':'Показать'};
+  p.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(it[b.dataset.copy]));
+  $('#edit').onclick=()=>{editing={...it};renderPane()};
+  $('#del').onclick=()=>ask(`Удалить «${esc(it.title)}»?`,'Это нельзя отменить.','Удалить',async()=>{vault.items=vault.items.filter(x=>x.id!==it.id);sel=null;await save();renderList();renderPane();toast('Удалено')});
+}
+const plural=n=>{const a=n%10,b=n%100;return a===1&&b!==11?'запись':a>=2&&a<=4&&(b<10||b>=20)?'записи':'записей'};
+
+async function copy(t){
+  try{await navigator.clipboard.writeText(t)}catch{const ta=document.createElement('textarea');ta.value=t;document.body.append(ta);ta.select();try{document.execCommand('copy')}catch{}ta.remove()}
+  toast('Скопировано');
+}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,1800)}
+
+function modal(html){$('#modalBody').innerHTML=html;$('#modal').hidden=false}
+function closeModal(){$('#modal').hidden=true;$('#modalBody').innerHTML=''}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal'||e.target.dataset.close!==undefined)closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)closeModal()});
+function ask(title,text,okLabel,fn){
+  modal(`<h2 style="margin:0 0 8px">${title}</h2><p class="lead">${esc(text)}</p><div class="row"><button class="btn pri" id="ok">${esc(okLabel)}</button><button class="btn ghost" data-close>Отмена</button></div>`);
+  $('#ok').onclick=async()=>{closeModal();await fn()};
+}
+
+$('#menuBtn').onclick=()=>{
+  modal(`<h2 style="margin:0 0 6px">Настройки</h2>
+  <p class="lead">Резервная копия зашифрована твоим мастер-паролем.</p>
+  <div class="row" style="margin-top:0"><button class="btn" id="dl">Скачать резервную копию</button><button class="btn" id="cp">Скопировать копию</button></div>
+  <label for="imp">Восстановить из копии (файл .json)</label><input type="file" id="imp" accept=".json,application/json">
+  <label for="impT">…или вставь текст копии</label><textarea id="impT" class="mono" style="font-size:13px"></textarea>
+  <button class="btn" id="impGo" style="margin-top:8px">Восстановить</button>
+  <h3 style="margin:24px 0 0">Сменить мастер-пароль</h3>
+  <label for="np1">Новый мастер-пароль</label><input type="password" id="np1" autocomplete="new-password">
+  <label for="np2">Повтори</label><input type="password" id="np2" autocomplete="new-password">
+  <div class="err" id="setErr"></div>
+  <div class="row"><button class="btn pri" id="chg">Сменить</button><button class="btn ghost" data-close>Закрыть</button></div>`);
+  $('#cp').onclick=()=>copy(JSON.stringify(blob));
+  $('#dl').onclick=async()=>{
+    const name='kaifpassword-backup-'+new Date().toISOString().slice(0,10)+'.json';
+    const file=new File([JSON.stringify(blob)],name,{type:'application/json'});
+    try{
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}
+      const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Готово');
+    }catch(e){if(e&&e.name==='AbortError')return;copy(JSON.stringify(blob));toast('Не получилось сохранить — копия скопирована')}
+  };
+  const restore=async txt=>{
+    let b;try{b=JSON.parse(txt);if(b.app!=='kaifpassword'||!b.ct)throw 0}catch{$('#setErr').textContent='Это не копия kaifpassword.';return}
+    closeModal();blob=b;lsSet(b);
+    showLock();$('#lockLead').textContent='Копия загружена. Введи мастер-пароль, с которым она была создана.';
+  };
+  $('#imp').onchange=async e=>{const f=e.target.files[0];if(f)restore(await f.text())};
+  $('#impGo').onclick=()=>restore($('#impT').value);
+  $('#chg').onclick=async()=>{
+    const a=$('#np1').value,b=$('#np2').value,er=$('#setErr');
+    if(a.length<8){er.textContent='Минимум 8 символов.';return}if(a!==b){er.textContent='Пароли не совпадают.';return}
+    salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(a,salt);await save();closeModal();toast('Мастер-пароль изменён');
+  };
+};
+
+blob=lsGet();showLock();
+}
+</script>
+</body>
+</html>
