@@ -118,6 +118,7 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:bala
       </div>
       <div class="err" id="lockErr"></div>
       <button class="btn pri" style="width:100%;justify-content:center" id="lockGo">Открыть</button>
+      <button type="button" class="btn" style="width:100%;justify-content:center;margin-top:8px" id="bioBtn" hidden>Войти по Face ID</button>
       <button type="button" class="btn ghost" style="width:100%;justify-content:center;margin-top:8px" id="joinToggle" hidden>У меня уже есть хранилище на другом устройстве</button>
     </form>
     <p class="note" id="lockNote">Всё шифруется прямо в браузере (AES-256-GCM, PBKDF2 600 000 итераций). Мастер-пароль никуда не отправляется и не восстанавливается — не забудь его.</p>
@@ -159,9 +160,46 @@ function syncSave(){try{sync?localStorage.setItem(SYNC,JSON.stringify(sync)):loc
 // ticks on the dial
 $('#ticks').innerHTML=Array.from({length:36},(_,i)=>{const a=i*10*Math.PI/180,r1=i%3?66:60,r2=72;return `<line x1="${90+r1*Math.cos(a)}" y1="${90+r1*Math.sin(a)}" x2="${90+r2*Math.cos(a)}" y2="${90+r2*Math.sin(a)}" stroke="${i%9?'#4f7fb8':'#8fd3ff'}" stroke-width="2" stroke-linecap="round"/>`}).join('');
 
-async function derive(pw,s){
-  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
-  return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:ITER,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+async function deriveRaw(pw,s){
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  return crypto.subtle.deriveBits({name:'PBKDF2',salt:s,iterations:ITER,hash:'SHA-256'},base,256);
+}
+const rawToKey=raw=>crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+async function derive(pw,s){return rawToKey(await deriveRaw(pw,s))}
+
+// Face ID / Touch ID: a passkey with the PRF extension unwraps the vault key on this device only.
+const BIO='kaifpassword.bio';
+const bioGet=()=>{try{return JSON.parse(localStorage.getItem(BIO)||'null')}catch{return null}};
+const bioSet=v=>{try{v?localStorage.setItem(BIO,JSON.stringify(v)):localStorage.removeItem(BIO)}catch{}};
+const bioReady=()=>{const b=bioGet();return !!(b&&blob&&b.salt===blob.salt)};
+async function prfKey(cid,ps){
+  const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+    allowCredentials:[{type:'public-key',id:cid}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:ps}}}}});
+  const out=a.getClientExtensionResults().prf?.results?.first;if(!out)throw new Error('prf');
+  const hk=await crypto.subtle.importKey('raw',out,'HKDF',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:enc.encode('kaifpassword-bio'),info:new Uint8Array()},hk,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function enableBio(pw){
+  const raw=await deriveRaw(pw,unb64(blob.salt));
+  try{await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(blob.iv)},await rawToKey(raw),unb64(blob.ct))}catch{throw new Error('Неверный мастер-пароль.')}
+  let c;try{c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
+    rp:{name:'kaifpassword',id:location.hostname},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'kaifpassword',displayName:'kaifpassword'},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],timeout:60000,
+    authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},extensions:{prf:{}}}})}
+  catch{throw new Error('Face ID отменён.')}
+  if(c.getClientExtensionResults().prf?.enabled===false)throw new Error('Это устройство или браузер не поддерживает вход по Face ID для сайтов. Нужен iOS 18 / macOS 15 или новее.');
+  const cid=new Uint8Array(c.rawId),ps=crypto.getRandomValues(new Uint8Array(32));
+  let wk;try{wk=await prfKey(cid,ps)}catch(e){throw new Error(e.message==='prf'?'Браузер не поддерживает вход по Face ID для сайтов. Обнови iOS / macOS.':'Face ID отменён.')}
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},wk,raw);
+  bioSet({cid:b64(cid),ps:b64(ps),iv:b64(iv),ct:b64(ct),salt:blob.salt});
+}
+async function bioUnlock(){
+  const b=bioGet();const wk=await prfKey(unb64(b.cid),unb64(b.ps));
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(b.iv)},wk,unb64(b.ct));
+  const k=await rawToKey(raw);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(blob.iv)},k,unb64(blob.ct));
+  return {k,data:JSON.parse(dec.decode(pt))};
 }
 async function seal(){
   const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -199,13 +237,22 @@ function showLock(){
   const fresh=!blob;
   $('#lockTitle').textContent=fresh?'Добро пожаловать в kaifpassword':'Открой свой кайф';
   $('#lockLead').textContent=fresh?'Придумай мастер-пароль — это единственный ключ ко всем твоим паролям.':'Введи мастер-пароль, чтобы расшифровать хранилище.';
-  joinMode=false;$('#codeWrap').hidden=true;$('#joinToggle').hidden=!fresh||!SB_URL;$('#joinToggle').textContent='У меня уже есть хранилище на другом устройстве';
+  joinMode=false;$('#codeWrap').hidden=true;$('#bioBtn').hidden=!bioReady();$('#joinToggle').hidden=!fresh||!SB_URL;$('#joinToggle').textContent='У меня уже есть хранилище на другом устройстве';
   $('#mp2wrap').hidden=!fresh;$('#lockGo').textContent=fresh?'Создать хранилище':'Открыть';
   $('#mp').value='';$('#mp2').value='';$('#lockErr').textContent='';
   $('#mp').autocomplete=fresh?'new-password':'current-password';
   setTimeout(()=>$('#mp').focus(),50);
 }
 $('#mp').addEventListener('input',()=>{const v=strength($('#mp').value);$('#mpMeter').style.width=v+'%';$('#mpMeter').style.background=meterColor(v)});
+$('#bioBtn').onclick=async()=>{
+  const err=$('#lockErr');err.textContent='';$('#bioBtn').textContent='Проверяю…';
+  try{const r=await bioUnlock();key=r.k;salt=unb64(blob.salt);vault=r.data;vault.items=vault.items||[];enter()}
+  catch(e){
+    if(e&&(e.name==='NotAllowedError'||e.name==='AbortError'))err.textContent='Face ID отменён. Можно ввести мастер-пароль.';
+    else{bioSet(null);$('#bioBtn').hidden=true;err.textContent='Face ID нужно включить заново. Введи мастер-пароль.'}
+  }
+  $('#bioBtn').textContent='Войти по Face ID';
+};
 $('#joinToggle').onclick=()=>{
   joinMode=!joinMode;$('#codeWrap').hidden=!joinMode;$('#mp2wrap').hidden=joinMode;$('#lockErr').textContent='';
   $('#lockTitle').textContent=joinMode?'Подключи это устройство':'Добро пожаловать в kaifpassword';
@@ -340,7 +387,14 @@ $('#menuBtn').onclick=()=>{
   <input id="lcode" class="mono" placeholder="kp-…" autocapitalize="off" autocorrect="off" spellcheck="false">
   <label for="lpw">Мастер-пароль того хранилища</label><input type="password" id="lpw" autocomplete="current-password">
   <div class="err" id="lerr"></div><button class="btn" id="lgo">Подключить</button>`;
-  modal(`<h2 style="margin:0 0 6px">Настройки</h2>${syncHTML}
+  const bioHTML=!window.PublicKeyCredential?'':bioReady()?`<h3 style="margin:8px 0 0">Вход по Face ID включён</h3>
+  <p class="note" style="margin-top:6px">Работает только на этом устройстве. На другом включи отдельно.</p>
+  <div class="row" style="margin-top:8px"><button class="btn ghost danger" id="bioOff">Отключить Face ID</button></div>`
+  :`<h3 style="margin:8px 0 0">Вход по Face ID</h3>
+  <p class="note" style="margin-top:6px">Открывай хранилище лицом или пальцем вместо мастер-пароля. Мастер-пароль всё равно не забывай — он нужен на новых устройствах.</p>
+  <label for="bioPw">Мастер-пароль (один раз, для включения)</label><input type="password" id="bioPw" autocomplete="current-password">
+  <div class="err" id="bioErr"></div><button class="btn pri" id="bioOn">Включить Face ID</button>`;
+  modal(`<h2 style="margin:0 0 6px">Настройки</h2>${bioHTML}${bioHTML?'<div style="height:16px"></div>':''}${syncHTML}
   <h3 style="margin:24px 0 0">Импорт из 1Password</h3>
   <p class="note" style="margin-top:6px">Подходит CSV из 1Password, Bitwarden, Chrome, Safari. Файл читается только здесь, на устройстве. После импорта удали CSV — он не зашифрован.</p>
   <label for="csv">Файл .csv</label><input type="file" id="csv" accept=".csv,text/csv,text/plain">
@@ -358,6 +412,11 @@ $('#menuBtn').onclick=()=>{
   <div class="row"><button class="btn pri" id="chg">Сменить</button><button class="btn ghost" data-close>Закрыть</button></div>`);
   $('#cp').onclick=()=>copy(JSON.stringify(blob));
   if($('#scopy'))$('#scopy').onclick=()=>copy(sync.id);
+  if($('#bioOff'))$('#bioOff').onclick=()=>{bioSet(null);closeModal();toast('Face ID отключён')};
+  if($('#bioOn'))$('#bioOn').onclick=async()=>{
+    const er=$('#bioErr');er.textContent='';$('#bioOn').textContent='Жду Face ID…';
+    try{await enableBio($('#bioPw').value);closeModal();toast('Face ID включён')}catch(e){er.textContent=e.message||'Не получилось.';$('#bioOn').textContent='Включить Face ID'}
+  };
   if($('#snow'))$('#snow').onclick=()=>doSync();
   if($('#soff'))$('#soff').onclick=()=>{sync=null;syncSave();setSync('');closeModal();toast('Синхронизация отключена на этом устройстве')};
   if($('#son'))$('#son').onclick=async()=>{await enableSync();closeModal();$('#menuBtn').click()};
@@ -377,7 +436,7 @@ $('#menuBtn').onclick=()=>{
   };
   const restore=async txt=>{
     let b;try{b=JSON.parse(txt);if(b.app!=='kaifpassword'||!b.ct)throw 0}catch{$('#setErr').textContent='Это не копия kaifpassword.';return}
-    closeModal();blob=b;lsSet(b);sync=null;syncSave();setSync('');
+    closeModal();blob=b;lsSet(b);bioSet(null);sync=null;syncSave();setSync('');
     showLock();$('#lockLead').textContent='Копия загружена. Введи мастер-пароль, с которым она была создана.';
   };
   $('#imp').onchange=async e=>{const f=e.target.files[0];if(f)restore(await f.text())};
@@ -393,7 +452,7 @@ $('#menuBtn').onclick=()=>{
   $('#chg').onclick=async()=>{
     const a=$('#np1').value,b=$('#np2').value,er=$('#setErr');
     if(a.length<8){er.textContent='Минимум 8 символов.';return}if(a!==b){er.textContent='Пароли не совпадают.';return}
-    salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(a,salt);await save();closeModal();toast('Мастер-пароль изменён');
+    salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(a,salt);await save();const hadBio=!!bioGet();bioSet(null);closeModal();toast(hadBio?'Мастер-пароль изменён. Включи Face ID заново':'Мастер-пароль изменён');
   };
 };
 
