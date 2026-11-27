@@ -297,6 +297,11 @@ $('#menuBtn').onclick=()=>{
   modal(`<h2 style="margin:0 0 6px">Настройки</h2>
   <p class="lead">Резервная копия зашифрована твоим мастер-паролем.</p>
   <div class="row" style="margin-top:0"><button class="btn" id="dl">Скачать резервную копию</button><button class="btn" id="cp">Скопировать копию</button></div>
+  <h3 style="margin:8px 0 0">Импорт из 1Password</h3>
+  <p class="note" style="margin-top:6px">Подходит CSV из 1Password, Bitwarden, Chrome, Safari. Файл читается только здесь, на устройстве. После импорта удали CSV — он не зашифрован.</p>
+  <label for="csv">Файл .csv</label><input type="file" id="csv" accept=".csv,text/csv,text/plain">
+  <div class="note" id="csvMsg" style="margin-top:6px"></div>
+  <h3 style="margin:24px 0 0">Резервная копия</h3>
   <label for="imp">Восстановить из копии (файл .json)</label><input type="file" id="imp" accept=".json,application/json">
   <label for="impT">…или вставь текст копии</label><textarea id="impT" class="mono" style="font-size:13px"></textarea>
   <button class="btn" id="impGo" style="margin-top:8px">Восстановить</button>
@@ -321,12 +326,56 @@ $('#menuBtn').onclick=()=>{
   };
   $('#imp').onchange=async e=>{const f=e.target.files[0];if(f)restore(await f.text())};
   $('#impGo').onclick=()=>restore($('#impT').value);
+  $('#csv').onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;const msg=$('#csvMsg');
+    try{
+      const n=await importCSV(await f.text());e.target.value='';
+      msg.textContent=n.added?`Добавлено: ${n.added}. Пропущено дублей: ${n.dup}. Теперь удали CSV-файл.`:'Новых записей не нашлось.';
+      if(n.added){sel=null;renderList();renderPane()}
+    }catch(err){msg.textContent=err&&err.message?err.message:'Не удалось прочитать файл.'}
+  };
   $('#chg').onclick=async()=>{
     const a=$('#np1').value,b=$('#np2').value,er=$('#setErr');
     if(a.length<8){er.textContent='Минимум 8 символов.';return}if(a!==b){er.textContent='Пароли не совпадают.';return}
     salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(a,salt);await save();closeModal();toast('Мастер-пароль изменён');
   };
 };
+
+function parseCSV(t){
+  t=t.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;
+    else if(c===','){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);f='';if(row.some(x=>x!==''))rows.push(row);row=[]}
+    else f+=c;
+  }
+  row.push(f);if(row.some(x=>x!==''))rows.push(row);return rows;
+}
+async function importCSV(text){
+  const rows=parseCSV(text);if(rows.length<2)throw new Error('В файле нет записей.');
+  const h=rows[0].map(x=>x.trim().toLowerCase());
+  const col=names=>h.findIndex(x=>names.includes(x));
+  const c={t:col(['title','name','название']),u:col(['username','login_username','login','email','user name','имя пользователя']),
+    p:col(['password','login_password','пароль']),w:col(['url','urls','website','login_uri','web site','сайт']),
+    n:col(['notes','note','notesplain','заметки']),o:col(['otpauth','otp','totp','login_totp','one-time password']),
+    g:col(['tags','tag','folder','category','type'])};
+  if(c.p<0)throw new Error('Не нашёл колонку с паролями. Это точно CSV-экспорт?');
+  const seen=new Set(vault.items.map(i=>[i.title,i.user,i.pass].join('\u0000')));let added=0,dup=0;
+  for(const r of rows.slice(1)){
+    const g=k=>c[k]>=0?(r[c[k]]||'').trim():'';
+    const pass=c.p>=0?(r[c.p]||''):'';const user=g('u');let url=g('w').split(/[\s,]+/)[0]||'';
+    let title=g('t');if(!title){try{title=new URL(url).hostname.replace(/^www\./,'')}catch{title=user||'Без названия'}}
+    if(!pass&&!user&&!g('n'))continue;
+    const key=[title,user,pass].join('\u0000');if(seen.has(key)){dup++;continue}seen.add(key);
+    let notes=g('n');if(g('o'))notes=(notes?notes+'\n':'')+'Код 2FA: '+g('o');
+    const tg=g('g').toLowerCase();
+    const cat=/bank|card|financ|банк|финан|crypto/.test(tg)?'Финансы':/social|соц/.test(tg)?'Соцсети':/work|работ/.test(tg)?'Работа':(url||user)?'Логины':'Другое';
+    vault.items.push({id:crypto.randomUUID(),title,user,pass,url,cat,notes,updated:Date.now()});added++;
+  }
+  if(added)await save();return {added,dup};
+}
 
 blob=lsGet();showLock();
 }
